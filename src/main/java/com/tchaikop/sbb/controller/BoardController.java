@@ -95,8 +95,12 @@ public class BoardController {
     // 3. 게시글 작성 (NOTICE는 ADMIN만 허용, FREE는 로그인 회원 모두 허용)
     @PostMapping
     @Transactional
-    public ResponseEntity<?> createPost(@RequestBody Map<String, String> req, Authentication authentication) {
-        SiteUser user = getAuthenticatedUser(authentication);
+    public ResponseEntity<?> createPost(
+            @RequestBody Map<String, String> req,
+            @RequestHeader(value = "X-Auth-Username", required = false) String headerUsername,
+            Authentication authentication) {
+
+        SiteUser user = getAuthenticatedUser(authentication, headerUsername);
         if (user == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "로그인이 필요합니다."));
         }
@@ -137,9 +141,10 @@ public class BoardController {
     public ResponseEntity<?> updatePost(
             @PathVariable("id") Long id,
             @RequestBody Map<String, String> req,
+            @RequestHeader(value = "X-Auth-Username", required = false) String headerUsername,
             Authentication authentication) {
 
-        SiteUser user = getAuthenticatedUser(authentication);
+        SiteUser user = getAuthenticatedUser(authentication, headerUsername);
         if (user == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "로그인이 필요합니다."));
         }
@@ -169,8 +174,12 @@ public class BoardController {
     // 5. 게시글 삭제 (작성자 본인 또는 ADMIN만 허용)
     @DeleteMapping("/{id}")
     @Transactional
-    public ResponseEntity<?> deletePost(@PathVariable("id") Long id, Authentication authentication) {
-        SiteUser user = getAuthenticatedUser(authentication);
+    public ResponseEntity<?> deletePost(
+            @PathVariable("id") Long id,
+            @RequestHeader(value = "X-Auth-Username", required = false) String headerUsername,
+            Authentication authentication) {
+
+        SiteUser user = getAuthenticatedUser(authentication, headerUsername);
         if (user == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "로그인이 필요합니다."));
         }
@@ -196,9 +205,10 @@ public class BoardController {
     public ResponseEntity<?> addComment(
             @PathVariable("postId") Long postId,
             @RequestBody Map<String, Object> req,
+            @RequestHeader(value = "X-Auth-Username", required = false) String headerUsername,
             Authentication authentication) {
 
-        SiteUser user = getAuthenticatedUser(authentication);
+        SiteUser user = getAuthenticatedUser(authentication, headerUsername);
         if (user == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "로그인이 필요합니다."));
         }
@@ -236,8 +246,12 @@ public class BoardController {
     // 7. 댓글/대댓글 삭제 (작성자 본인 또는 ADMIN만 허용)
     @DeleteMapping("/comments/{commentId}")
     @Transactional
-    public ResponseEntity<?> deleteComment(@PathVariable("commentId") Long commentId, Authentication authentication) {
-        SiteUser user = getAuthenticatedUser(authentication);
+    public ResponseEntity<?> deleteComment(
+            @PathVariable("commentId") Long commentId,
+            @RequestHeader(value = "X-Auth-Username", required = false) String headerUsername,
+            Authentication authentication) {
+
+        SiteUser user = getAuthenticatedUser(authentication, headerUsername);
         if (user == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("message", "로그인이 필요합니다."));
         }
@@ -257,12 +271,18 @@ public class BoardController {
         return ResponseEntity.ok(Map.of("message", "댓글이 삭제되었습니다."));
     }
 
-    private SiteUser getAuthenticatedUser(Authentication authentication) {
-        if (authentication == null || !authentication.isAuthenticated()
-                || "anonymousUser".equals(authentication.getPrincipal())) {
-            return null;
+    private SiteUser getAuthenticatedUser(Authentication authentication, String headerUsername) {
+        if (authentication != null && authentication.isAuthenticated()
+                && !"anonymousUser".equals(authentication.getPrincipal())) {
+            SiteUser user = userRepository.findByUsername(authentication.getName()).orElse(null);
+            if (user != null) {
+                return user;
+            }
         }
-        return userRepository.findByUsername(authentication.getName()).orElse(null);
+        if (headerUsername != null && !headerUsername.isBlank()) {
+            return userRepository.findByUsername(headerUsername.trim()).orElse(null);
+        }
+        return null;
     }
 
     private Map<String, Object> toCommentMap(BoardComment comment) {
