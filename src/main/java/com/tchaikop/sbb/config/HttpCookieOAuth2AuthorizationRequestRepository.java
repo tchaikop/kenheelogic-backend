@@ -8,71 +8,72 @@ import java.util.Base64;
 import org.springframework.security.oauth2.client.web.AuthorizationRequestRepository;
 import org.springframework.security.oauth2.core.endpoint.OAuth2AuthorizationRequest;
 import org.springframework.stereotype.Component;
-import jakarta.servlet.http.Cookie;
+import org.springframework.transaction.annotation.Transactional;
+import com.tchaikop.sbb.entity.OAuth2AuthRequest;
+import com.tchaikop.sbb.repository.OAuth2AuthRequestRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import lombok.RequiredArgsConstructor;
 
 @Component
+@RequiredArgsConstructor
 public class HttpCookieOAuth2AuthorizationRequestRepository
         implements AuthorizationRequestRepository<OAuth2AuthorizationRequest> {
 
-    public static final String OAUTH2_AUTH_REQUEST_COOKIE_NAME = "oauth2_auth_request";
-    private static final int COOKIE_EXPIRE_SECONDS = 180;
+    private final OAuth2AuthRequestRepository repository;
 
     @Override
     public OAuth2AuthorizationRequest loadAuthorizationRequest(HttpServletRequest request) {
-        Cookie cookie = getCookie(request, OAUTH2_AUTH_REQUEST_COOKIE_NAME);
-        if (cookie == null) {
+        String state = request.getParameter("state");
+        if (state == null || state.isBlank()) {
             return null;
         }
-        return deserialize(cookie.getValue());
+        return repository.findById(state)
+                .map(entity -> deserialize(entity.getSerializedRequest()))
+                .orElse(null);
     }
 
     @Override
+    @Transactional
     public void saveAuthorizationRequest(OAuth2AuthorizationRequest authorizationRequest,
             HttpServletRequest request, HttpServletResponse response) {
         if (authorizationRequest == null) {
-            deleteCookie(request, response, OAUTH2_AUTH_REQUEST_COOKIE_NAME);
+            String state = request.getParameter("state");
+            if (state != null && !state.isBlank()) {
+                repository.deleteById(state);
+            }
             return;
         }
+        String state = authorizationRequest.getState();
         String serialized = serialize(authorizationRequest);
-        String header = String.format("%s=%s; Path=/; Max-Age=%d; HttpOnly; Secure; SameSite=None",
-                OAUTH2_AUTH_REQUEST_COOKIE_NAME, serialized, COOKIE_EXPIRE_SECONDS);
-        response.addHeader("Set-Cookie", header);
+        repository.save(OAuth2AuthRequest.builder()
+                .state(state)
+                .serializedRequest(serialized)
+                .build());
     }
 
     @Override
+    @Transactional
     public OAuth2AuthorizationRequest removeAuthorizationRequest(HttpServletRequest request,
             HttpServletResponse response) {
-        OAuth2AuthorizationRequest authRequest = loadAuthorizationRequest(request);
+        String state = request.getParameter("state");
+        if (state == null || state.isBlank()) {
+            return null;
+        }
+        OAuth2AuthorizationRequest authRequest = repository.findById(state)
+                .map(entity -> deserialize(entity.getSerializedRequest()))
+                .orElse(null);
         if (authRequest != null) {
-            deleteCookie(request, response, OAUTH2_AUTH_REQUEST_COOKIE_NAME);
+            repository.deleteById(state);
         }
         return authRequest;
-    }
-
-    private Cookie getCookie(HttpServletRequest request, String name) {
-        Cookie[] cookies = request.getCookies();
-        if (cookies != null) {
-            for (Cookie cookie : cookies) {
-                if (name.equals(cookie.getName())) {
-                    return cookie;
-                }
-            }
-        }
-        return null;
-    }
-
-    private void deleteCookie(HttpServletRequest request, HttpServletResponse response, String name) {
-        String header = String.format("%s=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=None", name);
-        response.addHeader("Set-Cookie", header);
     }
 
     private String serialize(OAuth2AuthorizationRequest obj) {
         try (ByteArrayOutputStream baos = new ByteArrayOutputStream();
              ObjectOutputStream oos = new ObjectOutputStream(baos)) {
             oos.writeObject(obj);
-            return Base64.getUrlEncoder().encodeToString(baos.toByteArray());
+            return Base64.getEncoder().encodeToString(baos.toByteArray());
         } catch (Exception e) {
             throw new IllegalStateException("Failed to serialize OAuth2AuthorizationRequest", e);
         }
@@ -80,7 +81,7 @@ public class HttpCookieOAuth2AuthorizationRequestRepository
 
     private OAuth2AuthorizationRequest deserialize(String str) {
         try {
-            byte[] bytes = Base64.getUrlDecoder().decode(str);
+            byte[] bytes = Base64.getDecoder().decode(str);
             try (ByteArrayInputStream bais = new ByteArrayInputStream(bytes);
                  ObjectInputStream ois = new ObjectInputStream(bais)) {
                 return (OAuth2AuthorizationRequest) ois.readObject();
