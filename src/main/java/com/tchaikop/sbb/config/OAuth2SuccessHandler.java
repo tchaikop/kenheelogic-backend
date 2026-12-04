@@ -1,7 +1,10 @@
 package com.tchaikop.sbb.config;
 
 import java.io.IOException;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.core.user.OAuth2User;
 import org.springframework.security.web.authentication.SimpleUrlAuthenticationSuccessHandler;
 import org.springframework.stereotype.Component;
 import jakarta.servlet.ServletException;
@@ -17,7 +20,16 @@ public class OAuth2SuccessHandler extends SimpleUrlAuthenticationSuccessHandler 
             HttpServletResponse response,
             Authentication authentication) throws IOException, ServletException {
 
-        // 실서버 프런트엔드 메인 화면으로 리다이렉트
-        getRedirectStrategy().sendRedirect(request, response, "https://kenheelogic.com");
+        OAuth2User oAuth2User = (OAuth2User) authentication.getPrincipal();
+        String username = String.valueOf(oAuth2User.getAttributes().getOrDefault("username", ""));
+        String nickname = String.valueOf(oAuth2User.getAttributes().getOrDefault("nickname", "회원"));
+        String role = String.valueOf(oAuth2User.getAttributes().getOrDefault("role", "USER"));
+
+        String targetUrl = "https://kenheelogic.com/?oauthSuccess=true"
+                + "&username=" + URLEncoder.encode(username, StandardCharsets.UTF_8)
+                + "&nickname=" + URLEncoder.encode(nickname, StandardCharsets.UTF_8)
+                + "&role=" + URLEncoder.encode(role, StandardCharsets.UTF_8);
+
+        getRedirectStrategy().sendRedirect(request, response, targetUrl);
     }
 }
